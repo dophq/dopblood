@@ -1,4 +1,14 @@
-# How Dopblood is tested
+# How Dopblood is built and tested
+
+You need `make`, Python 3, Clang (16 or later, or 18 on Linux arm64) and Blood 0.0.30. If you don't
+have Blood yet, this downloads it and adds it to `PATH` for the current shell:
+
+```sh
+export PATH="$(scripts/install-blood.sh "$HOME/.cache/dopblood-toolchain"):$PATH"
+```
+
+`make build` builds `dist/dopblood` and its release archive. The end-to-end commands build it first if
+the code has changed. `make e2e-real` also needs Docker and `dopbase`.
 
 | Where | What it covers | Run it with |
 |---|---|---|

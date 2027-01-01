@@ -53,6 +53,18 @@ Dopblood doesn't do these itself. With `dopbase` installed, it hands over the on
 | File secrets arrive as plain variables, and binary files as base64 | For files on disk, use `dopbase run --mount` |
 | Arguments must be valid UTF-8 | Blood can't pass other bytes on unchanged |
 
+## What protects you
+
+- A runner token can only read its own environment. The Dopbase server enforces this, so it holds
+  even if Dopblood has a bug.
+- HTTPS uses [AWS-LC](https://github.com/aws/aws-lc), a maintained C library. Blood's own TLS code is
+  unaudited, and Dopblood doesn't use it.
+- The token only goes to the server you set. Dopblood doesn't follow redirects, and only a local
+  server can use plain HTTP.
+- The command doesn't receive the token, and no message from Dopblood shows a token or a secret value.
+- `run` writes nothing to disk.
+- Dopblood installs Dopbase only after someone answers yes at a terminal.
+
 ## What it can't protect against
 
 - Anyone who gets the runner token can read that environment's secrets until the token expires or is

@@ -42,6 +42,42 @@ These are the commands that Dopbase 0.2.6 has and Dopblood doesn't:
 Dopblood has no list of allowed commands. A command that a later Dopbase adds works without a new
 Dopblood.
 
+## Install options
+
+```sh
+curl -fsSL https://dopbase.com/install.sh | sh -s -- --client
+```
+
+Without `--client`, the same script installs `dopbase`. It checks the archive's SHA-256 checksum and
+puts the client in `~/.local/bin/dopblood`.
+
+| Variable | Effect |
+|---|---|
+| `DOPBLOOD_VERSION` | Installs this version, such as `0.1.0`. The default is the latest. |
+| `DOPBASE_INSTALL_DIR` | Installs into this folder |
+| `DO_NOT_TRACK=1` | Doesn't send the install event, which holds the version, system and result |
+
+Set them for `sh`, after the pipe: `curl ... | DOPBLOOD_VERSION=0.1.0 sh -s -- --client`.
+
+## Settings
+
+| Variable | Value |
+|---|---|
+| `DOPBASE_SERVER` | Your Dopbase server. `acme.dopbase.dev` means HTTPS. `localhost:8840` means HTTP. |
+| `DOPBASE_TOKEN` | A runner token, which starts with `dbs_`. Create one with `dopbase token create acme/production`. |
+| `DOPBASE_ENV` | Optional, such as `acme/production`. Dopblood stops if the token belongs to another environment. |
+
+There is no option for the token, because other users on the machine can see command arguments.
+
+## How run behaves
+
+- A secret replaces a variable of the same name that is already set. Some names are
+  [never set from a secret](scope.md#secrets-and-commands).
+- If anything fails, the command doesn't start.
+- A refused or dropped connection or a 5xx answer is tried once more.
+- Exit code 1 means Dopblood failed, 2 means wrong arguments or a missing `dopbase`, and 130 means you
+  declined the install. Once the command starts, the exit code is its own.
+
 ## By part
 
 | Part | Written in |
