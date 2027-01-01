@@ -1,0 +1,39 @@
+namespace dopblood
+
+pub const VERSION: str = "0.1.0"
+
+pub const EXIT_FAILED: u8 = 1
+pub const EXIT_USAGE: u8 = 2
+pub const EXIT_DECLINED: u8 = 130
+
+/// The reason Dopblood ends without starting the command: its exit status, and the text for
+/// standard error. `message` must never hold the token or a secret value.
+@derive(Eq, Show)
+pub struct Stop { pub code: u8, pub message: str }
+
+pub fn failed(message: str) -> Stop { Stop { code: EXIT_FAILED, message: message.clone() } }
+
+pub fn usage(message: str) -> Stop { Stop { code: EXIT_USAGE, message: message.clone() } }
+
+const PRINTABLE_LIMIT: u64 = 80
+
+/// `text` with control characters replaced and its length capped. Secret names and hosts come
+/// from outside, and a raw escape sequence in one could rewrite the terminal or a CI log.
+pub fn printable(text: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        if count == PRINTABLE_LIMIT {
+            out.push("...")
+            break
+        }
+        let code: u32 = c
+        if code < 32 || (code >= 127 && code < 160) {
+            out.push("?")
+        } else {
+            std.text.push_char(mut out, c)
+        }
+        count = count + 1
+    }
+    out
+}

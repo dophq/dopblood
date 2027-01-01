@@ -1,0 +1,12 @@
+namespace dopblood
+
+test "control characters can't reach the terminal" {
+    assert printable("a\u{1b}[31mb\r\n\u{7f}\u{9b}c") == "a?[31mb????c"
+    assert printable("käse 😀") == "käse 😀"
+}
+
+test "long text is cut after 80 characters" {
+    let long = "ü".replace("ü", "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü")
+    assert printable("$long$long") == "$long$long"
+    assert printable("$long${long}x") == "$long$long..."
+}

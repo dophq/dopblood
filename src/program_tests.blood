@@ -1,0 +1,17 @@
+namespace dopblood
+
+test "an empty part of PATH is the working directory" {
+    assert path_dirs("/a::/b:") == ["/a", ".", "/b", "."]
+    assert path_dirs("") == ["."]
+}
+
+test "an unset PATH falls back to the system's default" {
+    provide { std.sys.Env.Test } { assert search_path() == "/usr/bin:/bin" }
+}
+
+test "a directory is not a program" {
+    provide { std.sys.SystemFs } {
+        assert find_program("/usr", []) == Lookup.NotExecutable
+        assert find_program("bin", ["/usr"]) == Lookup.NotExecutable
+    }
+}

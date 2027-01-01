@@ -1,0 +1,28 @@
+namespace dopblood
+
+priv fn handed_over(args: Vec<str>) -> Option<Need> {
+    if parse_args(args) is .HandOver { need } { .Some(need) } else { .None }
+}
+
+test "help and version are Dopblood's only on their own" {
+    for flag in ["--help", "-h", "help"] { assert parse_args([flag.clone()]) == Action.Help }
+    for flag in ["--version", "-V", "-v"] { assert parse_args([flag.clone()]) == Action.Version }
+    assert handed_over(["--version", "x"]) == .Some(Need.Command { name: "--version" })
+    assert handed_over(["help", "env"]) == .Some(Need.Command { name: "help" })
+    assert handed_over(["env", "--help"]) == .Some(Need.Command { name: "env" })
+}
+
+test "run takes everything after -- as the command" {
+    assert parse_args(["run", "--", "npm", "run", "--", "x"]) == Action.Run { command: ["npm", "run", "--", "x"] }
+}
+
+test "a word that could be a secret is never named" {
+    let long = "abcdefghijklmnopqrstuvwxyz0123456"
+    for word in ["Hunter2", "dbs_abc", "pa ss", "käse", "", "=x", long] {
+        assert handed_over([word.clone()]) == .Some(Need.Command { name: "" })
+    }
+}
+
+test "an option is named without its value" {
+    assert handed_over(["run", "--only=API_KEY", "--", "x"]) == .Some(Need.RunOption { name: "--only" })
+}

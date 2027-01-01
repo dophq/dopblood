@@ -1,0 +1,64 @@
+namespace dopblood
+
+/// Why Dopblood can't do something itself and `dopbase` has to.
+@derive(Eq, Show)
+pub enum Need {
+    Command { name: str },
+    RunOption { name: str },
+    RunArgument,
+    PersonalToken,
+}
+
+@derive(Eq, Show)
+pub enum Action {
+    Help,
+    Version,
+    Run { command: Vec<str> },
+    /// `run` without a command to start.
+    RunNothing,
+    HandOver { need: Need },
+    /// No arguments at all.
+    Nothing,
+}
+
+/// A word from the command line that is safe to repeat in a message, or `None`. Only text shaped
+/// like a command or option name passes, because a mistyped command line can have a token or a
+/// password in that place.
+priv fn safe_word(word: str) -> Option<str> {
+    let end = word.find("=") ?? word.len()
+    let name = word[0..end].clone()
+    if name.len() == 0 || name.len() > 32 { return .None }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let lower = b >= 'a' && b <= 'z'
+        let digit = b >= '0' && b <= '9'
+        if !lower && !digit && b != '-' { return .None }
+    }
+    .Some(name)
+}
+
+priv fn command_need(word: str) -> Need { Need.Command { name: safe_word(word) ?? "" } }
+
+/// Anything that isn't exactly one of Dopblood's own forms belongs to `dopbase`.
+pub fn parse_args(args: Vec<str>) -> Action {
+    if args.len() == 0 { return .Nothing }
+    let first = args[0].clone()
+    if first == "run" { return parse_run(args) }
+    if args.len() == 1 {
+        if first == "--help" || first == "-h" || first == "help" { return .Help }
+        // `-v` too: it is the version flag of `dopbase`.
+        if first == "--version" || first == "-V" || first == "-v" { return .Version }
+    }
+    .HandOver { need: command_need(first) }
+}
+
+priv fn parse_run(args: Vec<str>) -> Action {
+    if args.len() == 1 { return .RunNothing }
+    let next = args[1].clone()
+    if next == "--" {
+        if args.len() == 2 { return .RunNothing }
+        return .Run { command: args.slice(2, args.len()) }
+    }
+    if next.starts_with("-") { return .HandOver { need: .RunOption { name: safe_word(next) ?? "" } } }
+    .HandOver { need: .RunArgument }
+}

@@ -1,0 +1,19 @@
+namespace dopblood
+
+test "shell and Dopbase names are skipped" {
+    for name in ["PATH", "HOME", "PS1", "PS2", "DOPBASE_TOKEN", "DOPBASE_ANYTHING", "XDG_CONFIG_HOME", "LC_ALL"] {
+        assert is_skipped_name(name)
+    }
+}
+
+test "names that load code are skipped" {
+    for name in ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "BASH_ENV", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT", "VISUAL"] {
+        assert is_skipped_name(name)
+    }
+}
+
+test "only the exact name or prefix is skipped" {
+    for name in ["path", "MY_PATH", "PATHS", "HOMEPAGE", "LANG", "DOPBASE", "GIT_AUTHOR_NAME", "NODE_ENV", "API_KEY"] {
+        assert !is_skipped_name(name)
+    }
+}

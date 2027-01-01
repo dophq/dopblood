@@ -1,0 +1,119 @@
+namespace dopblood
+
+/// The value of `name` without surrounding whitespace, or `None` when it is unset or blank.
+/// Bytes that aren't UTF-8 come back as U+FFFD, so a broken value fails its own check later
+/// instead of looking unset.
+pub fn setting(name: str) -> Option<str> needs { std.sys.Env } {
+    let .Some(raw) = std.sys.Env.var_bytes(name) else { return .None }
+    let value = std.text.from_utf8_lossy(raw).trim()
+    if value.len() == 0 { .None } else { .Some(value) }
+}
+
+pub fn is_set(name: str) -> bool needs { std.sys.Env } { std.sys.Env.var_bytes(name).is_some() }
+
+/// A Dopbase server that passed every check. `base` has a scheme and no trailing slash.
+@derive(Eq, Show)
+pub struct Server { pub base: str, pub host: str, pub plain_http: bool }
+
+priv fn is_local(host: str) -> bool { host == "localhost" || host == "127.0.0.1" || host == "[::1]" }
+
+priv fn has_scheme(value: str) -> bool {
+    let end = value.find("://") ?? 0
+    if end == 0 { return false }
+    for i in 0..end {
+        let b = value.byte(i)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let other = (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+        if !letter && !(i > 0 && other) { return false }
+    }
+    true
+}
+
+priv fn has_space_or_control(value: str) -> bool {
+    for i in 0..value.len() { if value.byte(i) <= 32 || value.byte(i) == 127 { return true } }
+    false
+}
+
+priv fn parse_url(value: str) -> std.url.Url fails { Stop } {
+    std.url.parse(value) catch {
+        std.Malformed { .. } => fail failed("DOPBASE_SERVER isn't a valid host or URL. Use a host such as acme.dopbase.dev.")
+    }
+}
+
+/// Reads `DOPBASE_SERVER`'s value. No message repeats the value, because it can hold a password.
+pub fn parse_server(value: str) -> Server fails { Stop } {
+    // The URL parser drops tabs and line breaks inside a value, which would accept a broken one.
+    if has_space_or_control(value) {
+        fail failed("DOPBASE_SERVER has a space or line break in it. Use a host such as acme.dopbase.dev.")
+    }
+    let explicit = has_scheme(value)
+    let url = parse_url(if explicit { value.clone() } else { "https://$value" })?
+    if !explicit && is_local(url.host) { url = parse_url("http://$value")? }
+    if url.scheme == "dop" {
+        fail failed("DOPBASE_SERVER is a dop:// connection string, which Dopblood can't read. Set DOPBASE_SERVER to the host and DOPBASE_TOKEN to the token.")
+    }
+    if url.scheme != "https" && url.scheme != "http" {
+        fail failed("DOPBASE_SERVER must start with https://, or be a bare host such as acme.dopbase.dev.")
+    }
+    if url.host.len() == 0 {
+        fail failed("DOPBASE_SERVER has no host. Use a host such as acme.dopbase.dev.")
+    }
+    if url.userinfo.len() > 0 {
+        fail failed("DOPBASE_SERVER has a user name or password in it. Remove them and put the token in DOPBASE_TOKEN.")
+    }
+    if url.query.is_some() || url.fragment.is_some() {
+        fail failed("DOPBASE_SERVER has a query string or #fragment. Remove everything from the ? or # on.")
+    }
+    let plain_http = url.scheme == "http"
+    if plain_http && !is_local(url.host) {
+        fail failed("DOPBASE_SERVER uses http://, which would send the token unencrypted. Use https://. Only localhost can use http://.")
+    }
+    let end = url.text.len()
+    while end > 0 && url.text.byte(end - 1) == '/' { end = end - 1 }
+    Server { base: url.text[0..end].clone(), host: url.host.clone(), plain_http }
+}
+
+pub fn is_personal_token(token: str) -> bool { token.starts_with("dpp_") }
+
+/// A runner token is `dbs_` and 43 characters of unpadded base64url.
+pub fn is_runner_token(token: str) -> bool {
+    if token.len() != 47 || !token.starts_with("dbs_") { return false }
+    for i in 4..token.len() {
+        let b = token.byte(i)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let other = (b >= '0' && b <= '9') || b == '_' || b == '-'
+        if !letter && !other { return false }
+    }
+    true
+}
+
+/// Names what is missing from `DOPBASE_SERVER` and `DOPBASE_TOKEN`.
+pub fn missing_settings() -> Stop needs { std.sys.Env } {
+    let lines: Vec<str> = []
+    if setting("DOPBASE_SERVER").is_none() {
+        lines.push("DOPBASE_SERVER isn't set. Set it to your Dopbase server, for example acme.dopbase.dev.")
+        for old in ["DOPBASE_URL", "DOPBASE_HOST"] {
+            if is_set(old) { lines.push("$old is set, but the server is only read from DOPBASE_SERVER.") }
+        }
+    }
+    if setting("DOPBASE_TOKEN").is_none() { lines.push("DOPBASE_TOKEN isn't set. Create a runner token in Dopbase and set it here.") }
+    failed(std.text.join(lines, "\n"))
+}
+
+/// Everything a fetch needs.
+pub struct Settings { pub server: Server, pub token: str, pub reference: Option<str> }
+
+/// Checks the values that are set. The caller has already handled missing ones.
+pub fn check_settings(server: str, token: str) -> Settings needs { std.sys.Env } fails { Stop } {
+    let parsed = parse_server(server)?
+    if !is_runner_token(token) {
+        fail failed("DOPBASE_TOKEN isn't a runner token, which is dbs_ followed by 43 characters. Copy the token again.")
+    }
+    let reference = setting("DOPBASE_ENV")
+    // A blank value is most often a CI variable that didn't resolve. Ignoring it would drop the
+    // check that the token belongs to the expected environment.
+    if reference.is_none() && is_set("DOPBASE_ENV") {
+        fail failed("DOPBASE_ENV is set but empty. Give it an environment, or unset it.")
+    }
+    Settings { server: parsed, token: token.clone(), reference }
+}

@@ -1,0 +1,186 @@
+namespace dopblood
+
+const RUNTIME_PATH: str = "/api/v1/runtime/secrets"
+const CONNECT_MS: u64 = 5_000
+const TOTAL_MS: u64 = 15_000
+const RETRY_PAUSE_MS: u64 = 500
+
+@derive(Eq, Show)
+pub enum FetchError {
+    HostNotFound,
+    Unreachable,
+    Dropped,
+    CertificateExpired,
+    CertificateForOtherHost,
+    CertificateUntrusted,
+    NoSecureConnection,
+    NoSystemCertificates,
+    TimedOut,
+    Redirected,
+    TokenRefused,
+    WrongEnvironment,
+    WrongTokenKind,
+    Forbidden,
+    EndpointMissing,
+    TooManyRequests,
+    ServerFailed { status: u16 },
+    UnexpectedStatus { status: u16 },
+    TooLarge,
+    Invalid { detail: str },
+    NotSent,
+}
+
+/// Every full read writes an audit record on the server, so a retry is only for an attempt that
+/// most likely delivered nothing. A timeout can hide a finished read and is never retried.
+pub fn can_retry(error: FetchError) -> bool {
+    match error {
+        .Unreachable | .Dropped | .ServerFailed { .. } => true,
+        _ => false,
+    }
+}
+
+priv fn from_tls(kind: http.TlsErrorKind) -> FetchError {
+    match kind {
+        .Expired => .CertificateExpired,
+        .HostnameMismatch => .CertificateForOtherHost,
+        .BadCert | .UnknownCa => .CertificateUntrusted,
+        .Closed => .Dropped,
+        .Disabled | .Handshake | .Protocol => .NoSecureConnection,
+    }
+}
+
+priv fn from_request_error(kind: http.RequestError) -> FetchError {
+    match kind {
+        .Dns { .. } => .HostNotFound,
+        .Connect { .. } => .Unreachable,
+        .Transport { .. } | .BodyRead { .. } => .Dropped,
+        .Tls { kind: cause, .. } => from_tls(cause),
+        .Timeout { .. } | .Cancelled => .TimedOut,
+        .Downgrade { .. } | .BadRedirect { .. } | .TooManyRedirects { .. } => .Redirected,
+        .InvalidUrl { .. } | .InvalidHeader { .. } | .Insecure | .PrivateAddress { .. } => .NotSent,
+    }
+}
+
+priv fn from_client_error(error: http.ClientError) -> FetchError {
+    match error {
+        .Request { kind, .. } => from_request_error(kind),
+        .Response { kind, .. } => match kind {
+            .BodyTooLarge { .. } => .TooLarge,
+            .Status | .Decode { .. } | .Malformed { .. } => .Invalid { detail: "it isn't valid HTTP" },
+        },
+    }
+}
+
+/// The codes a 403 can carry, as `{"error":{"CODE":"message"}}`.
+@derive(std.Json)
+priv struct ErrorCodes {
+    @std.Json(rename: "TOKEN_SCOPE_INVALID")
+    scope: Option<std.json.Value>,
+    @std.Json(rename: "RUNNER_TOKEN_REQUIRED")
+    kind: Option<std.json.Value>,
+}
+
+@derive(std.Json)
+priv struct ErrorBody { error: ErrorCodes }
+
+priv fn from_forbidden(body: [u8]) -> FetchError {
+    let parsed: ErrorBody = std.json.decode_bytes(body) catch { std.json.Bad { .. } => return .Forbidden }
+    if parsed.error.scope.is_some() { return .WrongEnvironment }
+    if parsed.error.kind.is_some() { return .WrongTokenKind }
+    .Forbidden
+}
+
+priv fn from_status(status: u16, body: [u8]) -> FetchError {
+    if status >= 300 && status < 400 { return .Redirected }
+    if status == 401 { return .TokenRefused }
+    if status == 403 { return from_forbidden(body) }
+    if status == 404 { return .EndpointMissing }
+    if status == 429 { return .TooManyRequests }
+    if status >= 500 { return .ServerFailed { status } }
+    .UnexpectedStatus { status }
+}
+
+pub fn request_url(settings: Settings) -> str {
+    let url = "${settings.server.base}$RUNTIME_PATH"
+    if settings.reference is .Some(reference) {
+        url.push("?reference=")
+        std.url.encode_component(mut url, reference)
+    }
+    url
+}
+
+priv fn attempt(settings: Settings, budget_ms: u64) -> Vec<Secret> needs { Attempts, http.Client } fails { FetchError } {
+    Attempts.begin()
+    let plain = http.ClientRequest.get(request_url(settings))
+        .with_timeout(http.ClientTimeout {
+            connect_ms: std.num.min(CONNECT_MS, budget_ms),
+            headers_ms: budget_ms,
+            total_ms: budget_ms,
+            idle_ms: budget_ms,
+        })
+        .with_max_response_bytes(MAX_RESPONSE_BYTES)
+    let request = try {
+        plain.with_bearer(settings.token)?
+            .with_header("Accept", "application/json")?
+            .with_header("User-Agent", "dopblood/$VERSION")?
+    } catch {
+        _ => fail FetchError.NotSent,
+    }
+    let response = http.Client.execute(request) catch { error => fail from_client_error(error) }
+    if response.status != 200 { fail from_status(response.status, response.body) }
+    read_secrets(response.body) catch { BadResponse { detail } => fail FetchError.Invalid { detail } }
+}
+
+/// Fetches the secrets, with at most one retry. Both attempts share one 15 second limit.
+pub fn fetch_secrets(settings: Settings) -> Vec<Secret>
+needs { Attempts, http.Client, std.sys.Clock } fails { FetchError } {
+    let started = std.sys.Clock.now()
+    let first = try attempt(settings, TOTAL_MS)
+    match move first {
+        .Ok(secrets) => secrets,
+        .Err(error) => {
+            if !can_retry(error) { fail error }
+            std.time.sleep(std.time.millis(RETRY_PAUSE_MS.to_i64()))
+            let spent_ms = (std.sys.Clock.now() - started) / 1_000_000
+            if spent_ms >= TOTAL_MS { fail error }
+            attempt(settings, TOTAL_MS - spent_ms)?
+        },
+    }
+}
+
+/// Names the real cause when the system has no trusted certificates at all, which is normal for a
+/// slim container image. The HTTP client reports that like any other failed handshake.
+pub fn with_cause(error: FetchError) -> FetchError needs { std.sys.TlsRoots } {
+    if error == .NoSecureConnection && (try std.sys.TlsRoots.system_roots()) is .Err(_) {
+        return .NoSystemCertificates
+    }
+    error.clone()
+}
+
+/// What happened and what to do next, for a person reading a CI log.
+pub fn fetch_message(error: FetchError, server: Server) -> str {
+    let host = printable(server.host)
+    match error {
+        .HostNotFound => "Can't find $host. Check the host in DOPBASE_SERVER and this machine's network.",
+        .Unreachable => "Can't connect to $host. Check that the Dopbase server is running and that DOPBASE_SERVER is right.",
+        .Dropped => "$host closed the connection before it answered. Run the command again, and check the server if it keeps happening.",
+        .CertificateExpired => "The certificate of $host has expired, or this machine's clock is wrong. Renew the certificate or fix the clock.",
+        .CertificateForOtherHost => "The certificate of $host was made for another host. Check the host in DOPBASE_SERVER.",
+        .CertificateUntrusted => "This machine doesn't trust the certificate of $host. Fix the certificate, or add its authority to the system's trust store.",
+        .NoSecureConnection => "Can't set up a secure connection to $host. Dopblood needs TLS 1.3, so check that the server and any proxy in front of it support it. dopbase also works with TLS 1.2.",
+        .NoSystemCertificates => "This system has no trusted certificates, so Dopblood can't check $host. Install the ca-certificates package and run the command again.",
+        .TimedOut => "$host took too long to answer. Check the server and the network, then run the command again.",
+        .Redirected => "$host answered with a redirect, and Dopblood doesn't follow those, to keep the token on one host. Set DOPBASE_SERVER to the final address.",
+        .TokenRefused => "$host refused the token. It may have expired or been revoked. Create a new runner token and set DOPBASE_TOKEN.",
+        .WrongEnvironment => "DOPBASE_TOKEN belongs to another environment than DOPBASE_ENV. Use that environment's token, or unset DOPBASE_ENV.",
+        .WrongTokenKind => "$host needs a runner token, and DOPBASE_TOKEN is another kind. Create a runner token and set DOPBASE_TOKEN.",
+        .Forbidden => "$host doesn't allow this token to read secrets (403). Check the token in Dopbase.",
+        .EndpointMissing => "$host doesn't have the address Dopblood reads secrets from (404). Update the Dopbase server, or check the path in DOPBASE_SERVER.",
+        .TooManyRequests => "$host is getting too many requests (429). Wait a moment and run the command again.",
+        .ServerFailed { status } => "$host had an error ($status), twice. Check the Dopbase server's log.",
+        .UnexpectedStatus { status } => "$host sent an unexpected answer ($status). Check that DOPBASE_SERVER is a Dopbase server.",
+        .TooLarge => "$host sent more than 4 MiB, which is over Dopblood's limit. Check that DOPBASE_SERVER is a Dopbase server.",
+        .Invalid { detail } => "Dopblood can't use the response from $host: $detail. Check that DOPBASE_SERVER is a Dopbase server.",
+        .NotSent => "Dopblood couldn't send the request to $host. Check DOPBASE_SERVER.",
+    }
+}

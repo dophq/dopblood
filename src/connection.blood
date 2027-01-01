@@ -1,0 +1,31 @@
+namespace dopblood
+
+/// Whether the current attempt at a fetch has used its connection.
+pub shareable service Attempts {
+    fn begin();
+    fn has_connected() -> bool;
+    fn record_connection();
+}
+
+pub layer CountedAttempts: Attempts {
+    let connected: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+
+    fn begin() { connected.store(false, .SeqCst) }
+    fn has_connected() -> bool { connected.load(.SeqCst) }
+    fn record_connection() { connected.store(true, .SeqCst) }
+}
+
+/// Allows one connection for each attempt. Blood's HTTP client sends a `GET` again when the
+/// connection drops before an answer, with no setting to stop it, and the server may have
+/// recorded the first read already. A refused second connection looks like the same drop, so
+/// `fetch_secrets` alone decides whether to try again.
+pub layer OneConnection: std.sys.Net needs { Attempts, std.sys.Net } {
+    // Only a connection that opened counts, because one host can have several addresses to try.
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } {
+        if Attempts.has_connected() { fail std.sys.io_of(std.os.ECONNRESET, "<socket>") }
+        let fd = std.sys.Net.connect(addr, timeout)?
+        Attempts.record_connection()
+        fd
+    }
+    ..
+}

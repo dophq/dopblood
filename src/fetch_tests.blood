@@ -1,0 +1,60 @@
+namespace dopblood
+
+const TOKEN: str = "dbs_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq"
+
+priv fn settings(move reference: Option<str>) -> Settings {
+    Settings {
+        server: Server { base: "https://acme.dev/team", host: "acme.dev", plain_http: false },
+        token: TOKEN,
+        reference,
+    }
+}
+
+priv fn outcome(reply: http.StubReply) -> Option<FetchError> {
+    let config = http.ClientStubConfig { default_reply: .Some(reply.clone()) }
+    provide { CountedAttempts, std.sys.Clock.Fixed, http.Client.Stub(config) } {
+        match (try fetch_secrets(settings(.None))) { .Ok(_) => .None, .Err(error) => .Some(error) }
+    }
+}
+
+priv fn failing(move kind: http.RequestError) -> Option<FetchError> { outcome(http.StubReply.Err { kind }) }
+
+priv fn tls_failing(move kind: http.TlsErrorKind) -> Option<FetchError> {
+    failing(http.RequestError.Tls { kind, detail: "" })
+}
+
+test "each certificate problem has its own error" {
+    assert tls_failing(.Expired) == .Some(FetchError.CertificateExpired)
+    assert tls_failing(.HostnameMismatch) == .Some(FetchError.CertificateForOtherHost)
+    assert tls_failing(.UnknownCa) == .Some(FetchError.CertificateUntrusted)
+    assert tls_failing(.BadCert) == .Some(FetchError.CertificateUntrusted)
+    assert tls_failing(.Handshake) == .Some(FetchError.NoSecureConnection)
+}
+
+priv layer NoRoots: std.sys.TlsRoots {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOENT, "") }
+}
+
+priv layer SomeRoots: std.sys.TlsRoots {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } { .Pem(std.bytes.Bytes.new()) }
+}
+
+test "missing system certificates are named as the cause" {
+    provide { NoRoots } {
+        assert with_cause(.NoSecureConnection) == FetchError.NoSystemCertificates
+        assert with_cause(.TimedOut) == FetchError.TimedOut
+    }
+    provide { SomeRoots } { assert with_cause(.NoSecureConnection) == FetchError.NoSecureConnection }
+}
+
+test "only errors that most likely delivered nothing are tried again" {
+    for error in [FetchError.Unreachable, .Dropped, .ServerFailed { status: 502 }] { assert can_retry(error) }
+    for error in [FetchError.TimedOut, .HostNotFound, .CertificateUntrusted, .TokenRefused, .TooManyRequests, .TooLarge] {
+        assert !can_retry(error)
+    }
+}
+
+test "the environment is encoded in the address" {
+    assert request_url(settings(.None)) == "https://acme.dev/team/api/v1/runtime/secrets"
+    assert request_url(settings(.Some("a/b&c=#ü"))) == "https://acme.dev/team/api/v1/runtime/secrets?reference=a%2Fb%26c%3D%23%C3%BC"
+}

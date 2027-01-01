@@ -1,0 +1,69 @@
+namespace dopblood
+
+priv fn base_of(value: str) -> str {
+    match (try parse_server(value)) { .Ok(server) => server.base, .Err(stop) => "refused" }
+}
+
+priv fn refusal(value: str) -> str {
+    match (try parse_server(value)) { .Ok(server) => "accepted ${server.base}", .Err(stop) => stop.message }
+}
+
+test "a bare host means HTTPS" {
+    assert base_of("acme.dopbase.dev") == "https://acme.dopbase.dev"
+    assert base_of("10.0.0.5:8840") == "https://10.0.0.5:8840"
+}
+
+test "a bare local address means HTTP" {
+    assert base_of("localhost:8840") == "http://localhost:8840"
+    assert base_of("127.0.0.1") == "http://127.0.0.1"
+    assert base_of("[::1]:8840") == "http://[::1]:8840"
+}
+
+test "an explicit scheme is kept" {
+    assert base_of("https://localhost:8840") == "https://localhost:8840"
+    assert base_of("HTTPS://Acme.dopbase.dev") == "https://acme.dopbase.dev"
+}
+
+test "a base path is kept without its trailing slashes" {
+    assert base_of("acme.dev/team//") == "https://acme.dev/team"
+    assert base_of("https://acme.dev///") == "https://acme.dev"
+}
+
+test "a host that only starts like a local one can't use plain HTTP" {
+    for value in ["http://localhost.evil.com", "http://127.0.0.1.evil.com", "http://127.0.0.2", "http://[::2]", "http://0.0.0.0"] {
+        assert refusal(value).contains("unencrypted")
+    }
+}
+
+test "credentials, queries and fragments are refused, even behind a local-looking name" {
+    assert refusal("https://user@acme.dev").contains("user name or password")
+    assert refusal("http://localhost:pw@evil.com").contains("user name or password")
+    for value in ["acme.dev?x=1", "acme.dev/?", "acme.dev#top"] { assert refusal(value).contains("query string") }
+}
+
+test "values that aren't an HTTP address are refused" {
+    assert refusal("dop://token@acme.dev").contains("dop://")
+    assert refusal("ftp://acme.dev").contains("must start with https://")
+    assert refusal("https://").contains("isn't a valid host")
+    assert refusal("acme.dev:99999").contains("isn't a valid host")
+    assert refusal("acme\n.dev").contains("space or line break")
+}
+
+test "a runner token is dbs_ and exactly 43 base64url characters" {
+    let good = "dbs_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno-_"
+    assert is_runner_token(good)
+    assert !is_runner_token("${good}a")
+    assert !is_runner_token(good[0..46].clone())
+    assert !is_runner_token(good.replace("dbs_", "dbx_"))
+    assert !is_runner_token(good.replace("-", "+"))
+}
+
+test "a setting is trimmed, and blank counts as missing" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("FULL", "  value\n")
+        std.sys.Env.Test.set("BLANK", " \n")
+        assert setting("FULL") == .Some("value")
+        assert setting("BLANK") == .None
+        assert setting("UNSET") == .None
+    }
+}

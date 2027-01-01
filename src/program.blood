@@ -1,0 +1,89 @@
+namespace dopblood
+
+/// What the system searches when `PATH` is unset.
+const DEFAULT_PATH: str = "/usr/bin:/bin"
+
+// Missing from `std.os`. The numbers are the same on Linux and macOS.
+const E2BIG: i32 = 7
+const ENOEXEC: i32 = 8
+
+@derive(Eq, Show)
+pub enum Lookup {
+    Found { path: str },
+    /// A file with this name exists, but none of them can be executed.
+    NotExecutable,
+    Missing,
+}
+
+/// The file behind `path` with symbolic links followed, or `None` when nothing is there.
+priv fn stat_target(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn is_executable(stat: std.sys.Stat) -> bool {
+    stat.kind is .File && (stat.mode & 0o111) != 0
+}
+
+/// The directories of `path`, the value of `PATH`. An empty part means the working directory.
+pub fn path_dirs(path: str) -> Vec<str> {
+    [if part.len() == 0 { "." } else { part.clone() } for part in path.split(":")]
+}
+
+pub fn search_path() -> str needs { std.sys.Env } {
+    let .Some(raw) = std.sys.Env.var_bytes("PATH") else { return DEFAULT_PATH }
+    std.text.from_utf8_lossy(raw)
+}
+
+/// Finds `name` the way `execvp` does: a name with a slash is a path, and any other name is
+/// searched in `dirs`, in order.
+pub fn find_program(name: str, dirs: Vec<str>) -> Lookup needs { std.sys.Fs } {
+    if name.len() == 0 { return .Missing }
+    let candidates: Vec<str> = if name.contains("/") { [name.clone()] } else { ["$dir/$name" for dir in dirs] }
+    let blocked = false
+    for path in candidates {
+        if stat_target(path) is .Some(stat) {
+            if is_executable(stat) { return .Found { path: path.clone() } }
+            blocked = true
+        }
+    }
+    if blocked { .NotExecutable } else { .Missing }
+}
+
+/// Finds the command to run, or says why it can't start.
+pub fn resolve_command(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let shown = printable(name)
+    match find_program(name, path_dirs(search_path())) {
+        .Found { path } => path,
+        .NotExecutable => fail failed("Can't run $shown: it isn't an executable file. Check its permissions."),
+        .Missing => fail failed("Can't find the command $shown. Check its name, or install it first."),
+    }
+}
+
+/// Replaces this process with the program at `path`. Returns only when that fails.
+pub fn replace_process(path: str, argv: Vec<str>, env: std.sys.EnvMap) -> Stop needs { std.sys.ProcSys } {
+    let code = exec_errno(path, argv, env)
+    if code == ENOEXEC {
+        // A script without a `#!` line. `execvp` hands those to the shell, so `dopbase run` does too.
+        let shell_argv: Vec<str> = ["sh", path.clone()]
+        for i in 1..argv.len() { shell_argv.push(argv[i].clone()) }
+        code = exec_errno("/bin/sh", shell_argv, env)
+    }
+    failed(exec_message(if argv.len() > 0 { argv[0].clone() } else { path.clone() }, code))
+}
+
+priv fn exec_errno(path: str, argv: Vec<str>, env: std.sys.EnvMap) -> i32 needs { std.sys.ProcSys } {
+    try {
+        std.sys.exec_replace(path, argv, env)?
+        0
+    } catch { std.os.Errno { code } => code }
+}
+
+pub fn exec_message(name: str, code: i32) -> str {
+    let shown = printable(name)
+    if code == E2BIG {
+        return "Can't run $shown: the secrets and arguments together are too large for this system. Linux allows 128 KB for a single value."
+    }
+    if code == std.os.EACCES { return "Can't run $shown: this user isn't allowed to execute it. Check its permissions." }
+    if code == std.os.ENOENT { return "Can't run $shown: the program named in its #! line is missing." }
+    "Can't run $shown: the system refused to start it (error $code)."
+}
