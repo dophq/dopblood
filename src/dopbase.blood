@@ -1,0 +1,169 @@
+namespace dopblood
+
+const INSTALL_COMMAND: str = "curl -fsSL https://dopbase.com/install.sh | sh"
+
+/// Runs the official installer. `curl | sh` reports success when the download fails, so the
+/// script is fetched first. Each step that can fail has its own exit status. The installer's
+/// output goes to standard error, because the command it was installed for may print JSON.
+const INSTALL_SCRIPT: str = r#"
+command -v curl >/dev/null 2>&1 || exit 10
+script=$(curl -fsSL https://dopbase.com/install.sh) || exit 11
+[ -n "$script" ] || exit 11
+printf '%s\n' "$script" | sh 1>&2 || exit 12
+"#
+
+const QUESTION: str = r#"This runs the official installer:
+  curl -fsSL https://dopbase.com/install.sh | sh
+
+It reports the version, system and result to Dopbase.
+Set DO_NOT_TRACK=1 to turn that off.
+Continue? [y/N] "#
+
+priv fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let .Some(left) = stat_target(a) else { return false }
+    let .Some(right) = stat_target(b) else { return false }
+    left.file_id() == right.file_id()
+}
+
+/// The folder the installer uses, or `None` when there is no home folder.
+priv fn install_dir() -> Option<str> needs { std.sys.Env } {
+    if setting("DOPBASE_INSTALL_DIR") is .Some(dir) { return .Some(dir) }
+    if setting("HOME") is .Some(home) { return .Some("$home/.local/bin") }
+    .None
+}
+
+/// Finds `dopbase` on `PATH`, then in the installer's folder. `self_path` is skipped: with
+/// `dopbase` linked to Dopblood, handing over would start Dopblood again without end.
+pub fn find_dopbase(self_path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for dir in path_dirs(search_path()) {
+        if find_program("dopbase", [dir.clone()]) is .Found { path } {
+            if !same_file(path, self_path) { return .Some(path) }
+        }
+    }
+    let .Some(dir) = install_dir() else { return .None }
+    if find_program("dopbase", [dir]) is .Found { path } {
+        if !same_file(path, self_path) { return .Some(path) }
+    }
+    .None
+}
+
+priv fn locate_dopbase() -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    find_dopbase(std.sys.Process.self_path() ?? "")
+}
+
+/// The first line of the offer: what needs Dopbase. It names a command or option only, never
+/// another argument, because those can hold a secret.
+pub fn need_message(need: Need) -> str {
+    match need {
+        .Command { name } => if name.len() == 0 {
+            "That isn't a Dopblood command. Dopbase may have it, but it isn't installed."
+        } else if is_dopbase_command(name) {
+            "\"$name\" is a Dopbase command, and Dopbase isn't installed."
+        } else if name.starts_with("-") {
+            "\"$name\" isn't a Dopblood option. Dopbase may have it, but it isn't installed."
+        } else {
+            "\"$name\" isn't a Dopblood command. Dopbase may have it, but it isn't installed."
+        },
+        .RunOption { name } => if name.len() == 0 {
+            "Dopblood's run doesn't have that option. Dopbase may have it, but it isn't installed."
+        } else {
+            "Dopblood's run doesn't have \"$name\". Dopbase may have it, but it isn't installed."
+        },
+        .RunArgument => "In Dopblood, -- comes right after run: dopblood run -- COMMAND. Naming an environment there needs Dopbase, which isn't installed.",
+        .PersonalToken => "DOPBASE_TOKEN is a personal token. Dopblood only takes runner tokens. Dopbase takes both, but it isn't installed.",
+    }
+}
+
+priv fn has_terminal() -> bool needs { std.sys.Stdio } { std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(2) }
+
+pub fn is_yes(answer: str) -> bool {
+    let text = std.text.ascii_lower_str(answer.trim())
+    text == "y" || text == "yes"
+}
+
+/// Reads one line, a byte at a time so nothing after it is lost: the command that runs next
+/// reads the same input.
+priv fn read_answer() -> str needs { std.sys.Stdio } {
+    let line = std.bytes.Bytes.new()
+    while line.len() < 64 {
+        let got = std.sys.Stdio.read_in_max(mut line, 1) ?? 0
+        if got == 0 || line.byte(line.len() - 1) == '\n' { break }
+    }
+    std.text.from_utf8_lossy(line)
+}
+
+/// Asks before running the installer. `intro` says why it is needed.
+priv fn confirm_install(intro: str) needs { std.sys.Stdio } fails { Stop } {
+    if !has_terminal() {
+        fail usage("$intro\nDopblood only installs it from a terminal, after asking. To install it here, run:\n  $INSTALL_COMMAND")
+    }
+    std.sys.Stdio.write_err_bytes("$intro\n\n$QUESTION") catch {
+        std.sys.IoError { .. } => fail failed("Can't show the install question, so nothing was installed.")
+    }
+    if !is_yes(read_answer()) { fail Stop { code: EXIT_DECLINED, message: "Nothing was installed." } }
+}
+
+pub fn install_failure(status: std.sys.Exit) -> Option<str> {
+    match status {
+        .Code { code } => if code == 0 {
+            .None
+        } else if code == 10 {
+            .Some("The installer needs curl, which isn't installed. Install curl and try again.")
+        } else if code == 11 {
+            .Some("Can't download https://dopbase.com/install.sh. Check this machine's network and try again.")
+        } else {
+            .Some("The Dopbase installer failed. Its own message is above.")
+        },
+        .Signal { .. } | .Unknown => .Some("The Dopbase installer was stopped before it finished."),
+    }
+}
+
+priv fn run_installer() needs { std.sys.Env, std.sys.Process } fails { Stop } {
+    let command = std.sys.RawCommand.new([
+        std.bytes.Bytes.from_vec(std.bytes.of_str("/bin/sh")),
+        std.bytes.Bytes.from_vec(std.bytes.of_str("-c")),
+        std.bytes.Bytes.from_vec(std.bytes.of_str(INSTALL_SCRIPT)),
+    ])
+    command.env = .Some(std.sys.Env.snapshot().unset("DOPBASE_TOKEN"))
+    let options = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: .Inherit,
+        stderr: .Inherit,
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let status = std.sys.run_raw_inherit(command, options) catch {
+        std.sys.IoError { .. } => fail failed("Can't start /bin/sh to run the Dopbase installer.")
+    }
+    if install_failure(status) is .Some(message) { fail failed(message) }
+}
+
+priv fn start_dopbase(path: str, args: Vec<str>) -> Stop needs { std.sys.Env, std.sys.ProcSys } {
+    let env = std.sys.Env.snapshot()
+    // `dopbase` doesn't accept a bare host. A value that Dopblood refuses is passed on as it is,
+    // so `dopbase` can judge it by its own rules.
+    if setting("DOPBASE_SERVER") is .Some(value) {
+        if (try parse_server(value)) is .Ok(server) {
+            env = env.set("DOPBASE_SERVER", server.base) ?? std.sys.Env.snapshot()
+        }
+    }
+    let argv: Vec<str> = ["dopbase"]
+    for arg in args { argv.push(arg.clone()) }
+    replace_process(path, argv, env)
+}
+
+/// Replaces Dopblood with `dopbase` when it is installed. Returns only when it isn't.
+pub fn hand_over_if_installed(args: Vec<str>)
+needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys } fails { Stop } {
+    if locate_dopbase() is .Some(path) { fail start_dopbase(path, args) }
+}
+
+/// Runs the same arguments with `dopbase`, offering to install it first. Returns only on failure.
+pub fn hand_over(args: Vec<str>, need: Need) -> Stop
+needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } fails { Stop } {
+    hand_over_if_installed(args)?
+    confirm_install(need_message(need))?
+    run_installer()?
+    hand_over_if_installed(args)?
+    failed("The installer finished, but dopbase isn't on PATH or in its usual folder. Open a new terminal and run the command again.")
+}

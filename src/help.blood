@@ -1,0 +1,62 @@
+namespace dopblood
+
+const OWN_HELP: str = r#"Dopblood runs a command with secrets from Dopbase. It only reads secrets.
+It is an experiment written in Blood. For production, use dopbase or an SDK.
+
+Usage:
+  dopblood run -- COMMAND [ARGS]  Run a command with the secrets of a runner token
+  dopblood --version              Show the version
+  dopblood --help                 Show this help
+
+Settings for run:
+  DOPBASE_SERVER  Your Dopbase server, such as acme.dopbase.dev
+  DOPBASE_TOKEN   A runner token, which starts with dbs_
+  DOPBASE_ENV     Optional. Stops if the token belongs to another environment
+
+Every other command goes to dopbase, which can change secrets if your login
+allows it. For example, "dopblood server start" runs "dopbase server start".
+"#
+
+/// Dopbase 0.2.6's commands, shown when `dopbase` can't list them itself. The test against a real
+/// `dopbase` fails when a command here is gone.
+pub const DOPBASE_COMMANDS: str = r#"  server   Set up, start and inspect a local Dopbase server
+  connect  Choose the server to talk to
+  status   Show the active server and login
+  login    Sign in to the server
+  logout   Sign out
+  init     Link a folder to an environment
+  project  Manage projects
+  env      Manage environments
+  secret   Manage secrets
+  import   Import secrets from a file
+  export   Export secrets to a file
+  token    Manage runner tokens and personal tokens
+  access   Show what you can reach
+  audit    Read the audit log
+  cache    Inspect and clean the local cache
+  admin    Manage a server while it is offline
+  update   Check for a newer Dopbase release
+  backup   Back up a server
+  restore  Restore a server from a backup
+"#
+
+pub fn is_dopbase_command(name: str) -> bool {
+    // Left out of the list, which shows what Dopbase adds. Only `help COMMAND` gets here.
+    if name == "help" { return true }
+    for line in DOPBASE_COMMANDS.split("\n") { if line.starts_with("  $name ") { return true } }
+    false
+}
+
+/// Dopblood's help, followed by what `dopbase` adds: its own help when it is installed, so the
+/// list matches that version, and the built-in list when it isn't.
+pub fn help_text() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(path) = locate_dopbase() else {
+        return "$OWN_HELP\nDopbase isn't installed. Dopblood offers to install it when you use one of these:\n$DOPBASE_COMMANDS"
+    }
+    let command = std.sys.command(path)
+    std.sys.arg(mut command, "--help")
+    let output = std.sys.Process.run(command) catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return "$OWN_HELP\nDopbase's commands:\n$DOPBASE_COMMANDS"
+    }
+    "$OWN_HELP\nFrom dopbase --help:\n\n${output.stdout}"
+}

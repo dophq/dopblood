@@ -1,0 +1,125 @@
+namespace dopblood
+
+/// The environment for the command, and the names that were left out of it.
+pub struct ChildEnv { pub env: std.sys.EnvMap, pub loaded: u64, pub skipped: Vec<str> }
+
+/// Puts `secrets` over `base`. The token is removed: the command gets the secrets, and has no use
+/// for the means to read them again.
+pub fn child_env(base: std.sys.EnvMap, secrets: Vec<Secret>) -> ChildEnv fails { std.Malformed } {
+    let env = base.clone().unset("DOPBASE_TOKEN")
+    let skipped: Vec<str> = []
+    let loaded: u64 = 0
+    for secret in secrets {
+        if is_skipped_name(secret.key) {
+            skipped.push(secret.key.clone())
+        } else {
+            env = env.set(secret.key, secret.value)?
+            loaded = loaded + 1
+        }
+    }
+    ChildEnv { env, loaded, skipped }
+}
+
+pub fn skipped_line(skipped: Vec<str>) -> str {
+    let names = std.text.join([printable(name) for name in skipped], ", ")
+    "Dopblood: skipped $names. Secrets can't set ${if skipped.len() == 1 { "that name" } else { "those names" }}."
+}
+
+pub fn loaded_line(loaded: u64) -> str {
+    "Dopblood: $loaded ${if loaded == 1 { "secret" } else { "secrets" }} loaded"
+}
+
+/// A checked `run`: nothing has been sent yet, and the command is known to exist.
+priv struct Launch { settings: Settings, path: str, command: Vec<str> }
+
+/// What is left to do once the arguments and settings are read.
+priv enum Next { Finished { code: u8 }, Start { launch: Launch } }
+
+priv fn prepare_run(args: Vec<str>, command: Vec<str>) -> Launch
+needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } fails { Stop } {
+    let server = setting("DOPBASE_SERVER")
+    let token = setting("DOPBASE_TOKEN")
+    if token is .Some(value) && is_personal_token(value) { fail hand_over(args, .PersonalToken)? }
+    if server.is_none() || token.is_none() {
+        // `dopbase` can have a saved login that fills the gap.
+        hand_over_if_installed(args)?
+        fail missing_settings()
+    }
+    let settings = check_settings(server ?? "", token ?? "")?
+    let path = resolve_command(command[0])?
+    Launch { settings, path, command: command.clone() }
+}
+
+/// Fetches the secrets and becomes the command. Returns only on failure.
+priv fn launch_command(launch: Launch) -> Stop
+needs { Attempts, http.Client, std.sys.Clock, std.sys.Env, std.sys.ProcSys, std.sys.Stdio, std.sys.TlsRoots } {
+    let secrets = fetch_secrets(launch.settings) catch {
+        error => return failed(fetch_message(with_cause(error), launch.settings.server))
+    }
+    let child = child_env(std.sys.Env.snapshot(), secrets) catch {
+        std.Malformed { .. } => return failed("Dopblood couldn't build the environment for the command.")
+    }
+    if child.skipped.len() > 0 { std.sys.Stdio.eprintln(skipped_line(child.skipped)) }
+    std.sys.Stdio.eprintln(loaded_line(child.loaded))
+    replace_process(launch.path, launch.command, child.env)
+}
+
+/// The arguments, refused when one isn't UTF-8: `execve` is only reachable with text arguments in
+/// Blood 0.0.30, and a silently changed file name could make the command touch the wrong file.
+priv fn arguments() -> Vec<str> needs { std.sys.Env } fails { Stop } {
+    for raw in std.os.args_bytes() {
+        std.bytes.validate_utf8(raw) catch {
+            std.Malformed { .. } => fail usage("One of the arguments isn't valid UTF-8, and Dopblood can't pass it on unchanged. Use dopbase for this command.")
+        }
+    }
+    std.os.args()
+}
+
+priv fn start() -> Next
+needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let args = arguments()?
+    match parse_args(args) {
+        .Help => {
+            std.sys.Stdio.write_out(help_text())?
+            .Finished { code: 0 }
+        },
+        .Version => {
+            std.sys.Stdio.write_out("dopblood $VERSION\n")?
+            .Finished { code: 0 }
+        },
+        .Nothing => {
+            std.sys.Stdio.eprintln(help_text().trim())
+            .Finished { code: EXIT_USAGE }
+        },
+        .RunNothing => fail usage("run needs a command, such as: dopblood run -- npm start"),
+        .HandOver { need } => fail hand_over(args, need)?,
+        .Run { command } => .Start { launch: prepare_run(args, command)? },
+    }
+}
+
+priv fn report(stop: Stop) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Dopblood: ${stop.message}")
+    stop.code
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup } {
+        let next = try { start()? } catch {
+            Stop { code, message } => return report(Stop { code, message }),
+            std.sys.IoError { .. } => return EXIT_FAILED,
+        }
+        match move next {
+            .Finished { code } => code,
+            .Start { launch } => {
+                let config = http.ClientFetchConfig {
+                    allow_http: launch.settings.server.plain_http,
+                    // A self-hosted server on a private network, over HTTPS, is a normal setup.
+                    allow_private_ips: true,
+                }
+                provide { CountedAttempts, OneConnection, http.ClientFetch(config) } {
+                    report(launch_command(launch))
+                }
+            },
+        }
+    }
+}

@@ -1,0 +1,25 @@
+namespace dopblood
+
+test "only y and yes mean yes" {
+    for answer in ["y", "Y\n", " yes \n", "YES"] { assert is_yes(answer) }
+    for answer in ["", "\n", "n", "ye", "yes please", "yy"] { assert !is_yes(answer) }
+}
+
+test "a command that Dopbase has is named as one" {
+    for name in ["server", "help"] {
+        assert need_message(.Command { name: name.clone() }) == "\"$name\" is a Dopbase command, and Dopbase isn't installed."
+    }
+    for name in ["serve", "start", "x"] { assert need_message(.Command { name: name.clone() }).contains("may have it") }
+}
+
+test "each way the installer can end has its own message" {
+    assert install_failure(.Code { code: 0 }) == .None
+    let curl = install_failure(.Code { code: 10 }) ?? ""
+    let download = install_failure(.Code { code: 11 }) ?? ""
+    let installer = install_failure(.Code { code: 12 }) ?? ""
+    let stopped = install_failure(.Signal { number: 2 }) ?? ""
+    assert curl.contains("curl")
+    assert download.contains("download")
+    assert installer.contains("installer failed")
+    assert stopped.contains("stopped")
+}

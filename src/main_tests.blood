@@ -1,0 +1,10 @@
+namespace dopblood
+
+test "the count line uses the singular for one secret" {
+    assert loaded_line(0) == "Dopblood: 0 secrets loaded"
+    assert loaded_line(1) == "Dopblood: 1 secret loaded"
+}
+
+test "the skipped line uses the singular for one name" {
+    assert skipped_line(["PATH"]) == "Dopblood: skipped PATH. Secrets can't set that name."
+}
