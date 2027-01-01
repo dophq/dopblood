@@ -1,11 +1,11 @@
 <p align="center">
   <a href="https://dopbase.com">
-    <img src="./.github/assets/banner.png" alt="Dopblood, written in Blood. Run a command with secrets from Dopbase." width="100%" />
+    <img src="./.github/assets/banner.png" alt="Dopblood, written in Blood. Official secrets manager client for Dopbase, experimental." width="100%" />
   </a>
 </p>
 
 <p align="center">
-  <b>Dopblood</b>: run any command with secrets from <a href="https://github.com/dophq/dopbase">Dopbase</a><br/>A client under 2 MB that needs only a server address and a token.
+  <b>Dopblood</b>: an experimental client for <a href="https://github.com/dophq/dopbase">Dopbase</a>, written in Blood<br/>Runs any command with your Dopbase secrets, in a download under 2 MB.
 </p>
 
 <p align="center">
