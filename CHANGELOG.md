@@ -15,3 +15,4 @@ Blood. It runs a command with the secrets of a runner token.
   `dopbase` isn't installed, Dopblood asks before it runs the official installer.
 - `dopblood --help` also shows the commands of the installed `dopbase`.
 - Builds for Linux x64, Linux arm64 and macOS on Apple Silicon.
+- `curl -fsSL https://dopbase.com/install.sh | sh -s -- --client` installs Dopblood.

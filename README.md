@@ -46,27 +46,29 @@ To report a security problem, use
 
 ## Install
 
-Download the archive for your system from the [releases](https://github.com/dophq/dopblood/releases)
-page, check it, and put `dopblood` on your `PATH`:
-
 ```sh
-base=https://github.com/dophq/dopblood/releases/download/0.1.0
-curl -fsSLO "$base/dopblood-linux-x64.tar.gz"
-curl -fsSLO "$base/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf dopblood-linux-x64.tar.gz dopblood
+curl -fsSL https://dopbase.com/install.sh | sh -s -- --client
 ```
 
-| System | Archive | Needs |
-|---|---|---|
-| Linux x64 | `dopblood-linux-x64.tar.gz` | glibc 2.34: Debian 12, Ubuntu 22.04, RHEL 9 or later |
-| Linux arm64 | `dopblood-linux-arm64.tar.gz` | The same |
-| macOS on Apple Silicon | `dopblood-macos-arm64.tar.gz` | macOS 15 or later |
+Version 0.1.0 isn't released yet, and this command works once it is.
 
-On macOS, use `shasum -a 256 --check --ignore-missing SHA256SUMS`.
+Without `--client`, the same script installs `dopbase`. The client goes to `~/.local/bin/dopblood`
+after the script has checked its SHA-256 checksum. These variables change what it does:
 
-The archives are under 2 MB. The `dopbase` 0.2.6 download for Linux x64 is 8.9 MB, and it includes
-the server, the admin UI and the whole CLI.
+| Variable | Effect |
+|---|---|
+| `DOPBLOOD_VERSION` | Installs this version, such as `0.1.0`. The default is the latest. |
+| `DOPBASE_INSTALL_DIR` | Installs into this folder |
+| `DO_NOT_TRACK=1` | Doesn't send the install event, which holds the version, system and result |
+
+| System | Needs |
+|---|---|
+| Linux x64 and arm64 | glibc 2.34: Debian 12, Ubuntu 22.04, RHEL 9 or later |
+| macOS on Apple Silicon | macOS 15 or later |
+
+The archives are also on the [releases](https://github.com/dophq/dopblood/releases) page. They are
+under 2 MB. The `dopbase` 0.2.6 download for Linux x64 is 8.9 MB, and it includes the server, the
+admin UI and the whole CLI.
 
 ## Settings
 
@@ -78,25 +80,40 @@ the server, the admin UI and the whole CLI.
 
 There is no option for the token, because other users on the machine can see command arguments.
 
-## GitLab CI
+## GitHub Actions
 
-Add `DOPBASE_TOKEN` as a masked variable in the project's CI/CD settings, then:
+Add `DOPBASE_TOKEN` as a secret in the repository's settings, then:
 
 ```yaml
-deploy:
-  image: node:24
-  variables:
-    DOPBASE_SERVER: acme.dopbase.dev
-    DOPBLOOD: https://github.com/dophq/dopblood/releases/download/0.1.0
-  script:
-    - curl -fsSLO "$DOPBLOOD/dopblood-linux-x64.tar.gz"
-    - curl -fsSLO "$DOPBLOOD/SHA256SUMS"
-    - sha256sum --check --ignore-missing SHA256SUMS
-    - tar -xzf dopblood-linux-x64.tar.gz dopblood
-    - ./dopblood run -- npm run deploy
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Dopblood
+        run: |
+          curl -fsSL https://dopbase.com/install.sh | sh -s -- --client
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Deploy
+        run: dopblood run -- npm run deploy
+        env:
+          DOPBASE_SERVER: acme.dopbase.dev
+          DOPBASE_TOKEN: ${{ secrets.DOPBASE_TOKEN }}
 ```
 
-`node:24` is based on Debian. `node:24-alpine` won't work.
+Only the last step gets the token. GitHub hides the token in the job's log, but it doesn't know the
+secrets Dopblood fetches, so make sure your command doesn't print them.
+
+In a job with a `container`, use an image based on Debian or Ubuntu. Alpine images won't work.
 
 ## What runs in Blood and what runs in dopbase
 

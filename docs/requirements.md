@@ -212,9 +212,10 @@ that. The 0.1.0 archives are 1.6 to 1.8 MB.
 |---|---|
 | Every requirement has a test or a check by hand | Done, listed in [testing.md](testing.md) |
 | No output or error message shows a secret value or the token | Done, checked in the end-to-end tests |
-| Works with a real Dopbase server | Done with Dopbase 0.2.6 in Docker, on macOS, Linux arm64 and Linux x64 (emulated) |
+| Works with a real Dopbase server | Done with Dopbase 0.2.6 in Docker, on macOS, Linux arm64 and Linux x64 |
 | Archive of 3 MB or less | Done |
 | Comparison with other tools | Done, in [comparison.md](comparison.md) |
 | Accepting the install offer on a clean machine | Done on Debian 12. Open on macOS. |
-| A GitLab job and a GitHub Actions job with secrets from a real server | Open |
+| A GitHub Actions job with secrets from a real server | Done for the binary, in the CI job "Real Dopbase server". The workflow in the README hasn't run yet. |
+| The install script with `--client`, from the published release | Open until 0.1.0 is tagged |
 | The release workflow and the download links | Open until 0.1.0 is tagged |
