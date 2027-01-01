@@ -1,0 +1,278 @@
+{
+  "machine": "OrbStack, Linux 7.3.7-orbstack, 11 CPUs",
+  "arch": "arm64",
+  "versions": {
+    "dopbase": "0.2.6",
+    "infisical": "0.46.5",
+    "doppler": "3.77.1",
+    "envconsul": "0.14.1",
+    "vault": "2.2.3",
+    "op": "2.44.0"
+  },
+  "sizes": {
+    "dopblood": {
+      "amd64": {
+        "download": 1849404,
+        "program": 4292768
+      },
+      "arm64": {
+        "download": 1649027,
+        "program": 3061544
+      }
+    },
+    "dopbase": {
+      "amd64": {
+        "download": 8911747,
+        "program": 23649552
+      },
+      "arm64": {
+        "download": 8412014,
+        "program": 19757432
+      }
+    },
+    "infisical": {
+      "amd64": {
+        "download": 41568751,
+        "program": 123509976
+      },
+      "arm64": {
+        "download": 38197389,
+        "program": 114867208
+      }
+    },
+    "doppler": {
+      "amd64": {
+        "download": 5039594,
+        "program": 12882082
+      },
+      "arm64": {
+        "download": 4548640,
+        "program": 11993250
+      }
+    },
+    "envconsul": {
+      "amd64": {
+        "download": 5405567,
+        "program": 13996194
+      },
+      "arm64": {
+        "download": 4863811,
+        "program": 13041826
+      }
+    },
+    "vault": {
+      "amd64": {
+        "download": 189658975,
+        "program": 561852329
+      },
+      "arm64": {
+        "download": 175842020,
+        "program": 525491484
+      }
+    },
+    "op": {
+      "amd64": {
+        "download": 16604475,
+        "program": 48844962
+      },
+      "arm64": {
+        "download": 15478034,
+        "program": 46727330
+      }
+    }
+  },
+  "standin": {
+    "requests": {
+      "dopblood": [
+        "GET /api/v1/runtime/secrets 200 TLSv1.3"
+      ],
+      "dopbase": [
+        "GET /api/v1/runtime/secrets 200 TLSv1.3"
+      ],
+      "doppler": [
+        "GET /v3/configs/config/secrets/download 200 TLSv1.3"
+      ],
+      "doppler_no_fallback": [
+        "GET /v3/configs/config/secrets/download 200 TLSv1.3"
+      ],
+      "infisical": [
+        "GET /api/v4/secrets 200 TLSv1.3"
+      ],
+      "envconsul": [
+        "GET /v1/sys/internal/ui/mounts/secret/data/app 200 TLSv1.3",
+        "GET /v1/secret/data/app 200 TLSv1.3"
+      ],
+      "vault": [
+        "GET /v1/sys/health 200 TLSv1.3",
+        "GET /v1/auth/token/lookup-self 200 TLSv1.3",
+        "GET /v1/auth/token/renew-self 200 TLSv1.3",
+        "GET /v1/sys/internal/ui/mounts/secret/data/app 200 TLSv1.3",
+        "GET /v1/secret/data/app 200 TLSv1.3"
+      ]
+    },
+    "run": {
+      "nothing": {
+        "runs": 200,
+        "median_ms": 0.14,
+        "p10_ms": 0.13,
+        "p90_ms": 0.16,
+        "cpu_ms": 0.12,
+        "memory_kib": 708
+      },
+      "dopblood": {
+        "runs": 200,
+        "median_ms": 3.68,
+        "p10_ms": 3.6,
+        "p90_ms": 3.87,
+        "cpu_ms": 3.42,
+        "memory_kib": 5468
+      },
+      "dopbase": {
+        "runs": 200,
+        "median_ms": 11.53,
+        "p10_ms": 9.88,
+        "p90_ms": 13.21,
+        "cpu_ms": 5.85,
+        "memory_kib": 8236
+      },
+      "doppler": {
+        "runs": 200,
+        "median_ms": 53.48,
+        "p10_ms": 52.1,
+        "p90_ms": 56.45,
+        "cpu_ms": 54.58,
+        "memory_kib": 18184
+      },
+      "doppler_no_fallback": {
+        "runs": 200,
+        "median_ms": 7.81,
+        "p10_ms": 7.39,
+        "p90_ms": 8.92,
+        "cpu_ms": 8.92,
+        "memory_kib": 18020
+      },
+      "infisical": {
+        "runs": 200,
+        "median_ms": 19.14,
+        "p10_ms": 17.94,
+        "p90_ms": 20.99,
+        "cpu_ms": 23.19,
+        "memory_kib": 70116
+      },
+      "envconsul": {
+        "runs": 200,
+        "median_ms": 7.71,
+        "p10_ms": 7.33,
+        "p90_ms": 9.52,
+        "cpu_ms": 9.25,
+        "memory_kib": 18664
+      },
+      "vault": {
+        "runs": 20,
+        "median_ms": 2049.88,
+        "p10_ms": 2047.0,
+        "p90_ms": 2066.23,
+        "cpu_ms": 66.57,
+        "memory_kib": 158380
+      }
+    },
+    "start": {
+      "nothing": {
+        "runs": 200,
+        "median_ms": 0.17,
+        "p10_ms": 0.14,
+        "p90_ms": 0.2,
+        "cpu_ms": 0.15,
+        "memory_kib": 708
+      },
+      "dopblood": {
+        "runs": 200,
+        "median_ms": 0.31,
+        "p10_ms": 0.26,
+        "p90_ms": 0.39,
+        "cpu_ms": 0.29,
+        "memory_kib": 2180
+      },
+      "dopbase": {
+        "runs": 200,
+        "median_ms": 0.52,
+        "p10_ms": 0.48,
+        "p90_ms": 0.58,
+        "cpu_ms": 0.49,
+        "memory_kib": 4248
+      },
+      "doppler": {
+        "runs": 200,
+        "median_ms": 1.84,
+        "p10_ms": 1.69,
+        "p90_ms": 1.93,
+        "cpu_ms": 1.92,
+        "memory_kib": 11616
+      },
+      "infisical": {
+        "runs": 200,
+        "median_ms": 10.51,
+        "p10_ms": 9.84,
+        "p90_ms": 11.81,
+        "cpu_ms": 15.63,
+        "memory_kib": 63024
+      },
+      "envconsul": {
+        "runs": 200,
+        "median_ms": 1.39,
+        "p10_ms": 1.25,
+        "p90_ms": 1.48,
+        "cpu_ms": 1.47,
+        "memory_kib": 11084
+      },
+      "vault": {
+        "runs": 200,
+        "median_ms": 19.42,
+        "p10_ms": 17.84,
+        "p90_ms": 21.37,
+        "cpu_ms": 29.58,
+        "memory_kib": 143256
+      },
+      "op": {
+        "runs": 200,
+        "median_ms": 2.72,
+        "p10_ms": 2.55,
+        "p90_ms": 2.9,
+        "cpu_ms": 2.81,
+        "memory_kib": 22984
+      }
+    }
+  },
+  "real_dopbase": {
+    "requests": {
+      "dopblood": [],
+      "dopbase": []
+    },
+    "run": {
+      "nothing": {
+        "runs": 200,
+        "median_ms": 0.13,
+        "p10_ms": 0.12,
+        "p90_ms": 0.14,
+        "cpu_ms": 0.11,
+        "memory_kib": 708
+      },
+      "dopblood": {
+        "runs": 200,
+        "median_ms": 1.23,
+        "p10_ms": 1.13,
+        "p90_ms": 1.36,
+        "cpu_ms": 0.48,
+        "memory_kib": 2828
+      },
+      "dopbase": {
+        "runs": 200,
+        "median_ms": 6.58,
+        "p10_ms": 5.77,
+        "p90_ms": 7.57,
+        "cpu_ms": 1.74,
+        "memory_kib": 7612
+      }
+    }
+  }
+}
