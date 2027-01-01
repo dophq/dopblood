@@ -1,0 +1,6 @@
+/dist/
+/dopblood
+.blood/
+.DS_Store
+__pycache__/
+.e2e/

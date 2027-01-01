@@ -1,0 +1,19 @@
+Package {
+    name: "dopblood"
+    version: "0.1.0"
+    src: "src"
+    entry: "dopblood.main"
+    toolchain: "0.0.30"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        // Blood's own TLS is unaudited, so HTTPS goes through AWS-LC.
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
+    ]
+    // Empty: no C symbols of our own. Without it `main` can't provide `std.sys.ProcSys` for `execve`.
+    ffi: Ffi {}
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}
