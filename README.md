@@ -50,7 +50,8 @@ To report a security problem, use
 curl -fsSL https://dopbase.com/install.sh | sh -s -- --client
 ```
 
-Version 0.1.0 isn't released yet, and this command works once it is.
+The `--client` option isn't on dopbase.com yet. Until it is, download Dopblood from the
+[releases](https://github.com/dophq/dopblood/releases) page.
 
 Without `--client`, the same script installs `dopbase`. The client goes to `~/.local/bin/dopblood`
 after the script has checked its SHA-256 checksum. These variables change what it does:

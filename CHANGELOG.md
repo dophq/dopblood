@@ -2,7 +2,7 @@
 
 All notable changes to Dopblood are documented in this file.
 
-## 0.1.0 - Unreleased
+## 0.1.0 - 2027-01-01
 
 First version. Dopblood is an experimental client for [Dopbase](https://dopbase.com), written in
 Blood. It runs a command with the secrets of a runner token.
