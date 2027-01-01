@@ -195,11 +195,12 @@ class DopbloodTest(unittest.TestCase):
             [BINARY, *args], env=self.env, stdin=slave, stdout=subprocess.PIPE, stderr=slave, cwd=self.tmp,
             start_new_session=True,
         )
-        os.close(slave)
         seen = b""
         answered = answer is None
         try:
             while time.monotonic() - started < timeout:
+                # Asked before the select, so what a process prints just before it exits is still read.
+                exited = process.poll() is not None
                 ready, _, _ = select.select([master], [], [], 0.05)
                 if ready:
                     try:
@@ -209,7 +210,7 @@ class DopbloodTest(unittest.TestCase):
                     if not chunk:
                         break
                     seen += chunk
-                elif process.poll() is not None:
+                elif exited:
                     break
                 if not answered and seen.endswith(b"Continue? [y/N] "):
                     os.write(master, (answer + more_input).encode())
@@ -219,6 +220,9 @@ class DopbloodTest(unittest.TestCase):
             if process.poll() is None:
                 process.kill()
                 process.communicate()
+            # Open until here. Otherwise Dopblood is the last to close the terminal, and it is up to the
+            # system what happens to output nobody has read yet.
+            os.close(slave)
             os.close(master)
         text = seen.decode().replace("\r\n", "\n")
         self.assert_clean(text + stdout.decode())
