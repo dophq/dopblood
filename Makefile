@@ -20,7 +20,9 @@ help:
 	@echo
 	@echo "Add T to run some of the tests: make e2e T=test_401"
 
-build: dist/dopblood
+build:
+	rm -rf dist/
+	@$(MAKE) --no-print-directory dist/dopblood
 
 dist/dopblood: $(SOURCES)
 	$(BLOOD_PATH) scripts/package.sh
