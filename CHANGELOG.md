@@ -4,6 +4,10 @@ All notable changes to Dopblood are documented in this file.
 
 ## 0.1.1 - 2027-01-02
 
+A security fix for Dopblood, the small client that runs a command with your
+[Dopbase](https://dopbase.com) secrets. Update if your `DOPBASE_SERVER` is a
+`localhost` address. Nothing else has changed.
+
 ### Security
 
 - `localhost` is always this machine. A changed hosts file or a DNS search
