@@ -29,3 +29,13 @@ pub layer OneConnection: std.sys.Net needs { Attempts, std.sys.Net } {
     }
     ..
 }
+
+/// Keeps `localhost` on this machine. It may use plain HTTP, and a hosts file or a DNS search domain
+/// can point the name at another machine, which would then get the token unencrypted.
+pub layer LocalhostIsLocal: http.HostLookup needs { http.HostLookup } {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        // IPv4 first, because Dopbase listens on 127.0.0.1 by default.
+        if host == "localhost" { return ["127.0.0.1", "::1"] }
+        http.HostLookup.resolve(host)?
+    }
+}

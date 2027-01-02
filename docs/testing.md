@@ -32,7 +32,7 @@ The IDs are from [requirements.md](requirements.md). Tests written as sentences 
 | C2 | `test_version_needs_no_settings`, `Help` |
 | C3, C5 | `test_other_commands_go_to_dopbase_unchanged` |
 | C4 | `test_without_a_terminal_it_stops_with_2_and_installs_nothing` shows that no option takes a value |
-| S1, S2 | "a bare host means HTTPS", "a bare local address means HTTP", `test_base_path_and_environment_are_part_of_the_address`, `test_ipv6_loopback` |
+| S1, S2 | "a bare host means HTTPS", "a bare local address means HTTP", `test_base_path_and_environment_are_part_of_the_address`, `test_ipv6_loopback`, "localhost is this machine, whatever the system's lookup says". By hand, in a container: a hosts file that points `localhost` at another address |
 | S3 | "credentials, queries and fragments are refused, even behind a local-looking name" |
 | S4 | "a runner token is dbs_ and exactly 43 base64url characters", `test_malformed_token` |
 | S5 | `test_token_of_another_environment_is_refused`, `test_empty_environment` |
