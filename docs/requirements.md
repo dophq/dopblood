@@ -63,7 +63,7 @@ isn't used.
 | ID | Requirement |
 |---|---|
 | S1 | `DOPBASE_SERVER` takes a bare host, which means HTTPS, or a URL with an optional base path. |
-| S2 | A local server works over plain HTTP: `http://localhost:8840`, `http://127.0.0.1:8840` or `http://[::1]:8840`. Without `http://`, as in `localhost:8840`, a local address also means HTTP. |
+| S2 | A local server works over plain HTTP: `http://localhost:8840`, `http://127.0.0.1:8840` or `http://[::1]:8840`. Without `http://`, as in `localhost:8840`, a local address also means HTTP. `localhost` is always this machine and is never looked up. |
 | S3 | A server value with credentials, a query string or a fragment is refused. |
 | S4 | `DOPBASE_TOKEN` must be a runner token: `dbs_` followed by 43 characters. A personal token goes to `dopbase` (see D2). |
 | S5 | `DOPBASE_ENV` is optional. When set, it goes to the server as `reference`, and the server refuses if the token belongs to another environment. |

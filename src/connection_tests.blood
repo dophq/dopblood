@@ -1,0 +1,20 @@
+namespace dopblood
+
+/// A hosts file or DNS server that points every name at another machine.
+priv layer ElsewhereLookup: http.HostLookup {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } { ["192.0.2.1"] }
+}
+
+priv fn addresses(host: str) -> Option<Vec<str>> {
+    provide { ElsewhereLookup, LocalhostIsLocal } {
+        match (try http.HostLookup.resolve(host)) { .Ok(found) => .Some(found), .Err(_) => .None }
+    }
+}
+
+test "localhost is this machine, whatever the system's lookup says" {
+    assert addresses("localhost") == .Some(["127.0.0.1", "::1"])
+}
+
+test "other names use the system's lookup" {
+    assert addresses("acme.dev") == .Some(["192.0.2.1"])
+}

@@ -116,7 +116,7 @@ pub fn main() -> u8 {
                     // A self-hosted server on a private network, over HTTPS, is a normal setup.
                     allow_private_ips: true,
                 }
-                provide { CountedAttempts, OneConnection, http.ClientFetch(config) } {
+                provide { CountedAttempts, OneConnection, LocalhostIsLocal, http.ClientFetch(config) } {
                     report(launch_command(launch))
                 }
             },
